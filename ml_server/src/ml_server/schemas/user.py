@@ -1,4 +1,6 @@
-from pydantic import BaseModel, EmailStr, NameEmail, field_validator, Field
+from typing import Literal
+
+from pydantic import AliasChoices, BaseModel, EmailStr, NameEmail, field_validator, Field
 
 
 class UserBase(BaseModel):
@@ -7,6 +9,11 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str
+    subscription_plan: Literal["free", "pro"] | None = Field(
+        default=None,
+        validation_alias=AliasChoices("subscriptionPlan", "subscription_plan"),
+        description="Plan selected during signup; only Pro triggers checkout",
+    )
 
     @field_validator("password")
     @classmethod

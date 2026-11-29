@@ -15,6 +15,8 @@ from src.ml_server.dependencies.db import get_session
 from src.ml_server.dependencies.settings import get_settings
 from src.ml_server.models.base import Base
 from src.ml_server.models import *  # noqa: F401, F403
+from src.ml_server.models.plan import Plan
+from src.ml_server.models.subscription import Subscription, SubscriptionStatus
 from src.ml_server.models.pat import PersonalAccessToken
 from src.ml_server.models.user import User
 from src.ml_server.models.user_auth_method import UserAuthMethod, AuthProvider
@@ -85,6 +87,42 @@ async def flush_redis(app):
     """Clears Redis before every test - isolation of rate limitting counters."""
     await app.state.redis.flushdb()
     yield
+
+
+@pytest_asyncio.fixture
+async def seed_plans(db_session: AsyncSession):
+    """Seed the three subscription plans used by effective-plan resolution."""
+    from src.ml_server.models.plan import Plan, PlanName
+
+    plans = [
+        Plan(
+            name=PlanName.free,
+            display_name="Free",
+            api_quota=1000,
+            pat_limit=2,
+            price_amount=0,
+        ),
+        Plan(
+            name=PlanName.pro,
+            display_name="Pro",
+            stripe_price_id="price_test_pro",
+            api_quota=10000,
+            pat_limit=10,
+            price_amount=2900,
+            is_self_serve=True,
+        ),
+        Plan(
+            name=PlanName.enterprise,
+            display_name="Enterprise",
+            api_quota=None,
+            pat_limit=None,
+            price_amount=0,
+            requires_sales_contact=True,
+        ),
+    ]
+    db_session.add_all(plans)
+    await db_session.commit()
+    return plans
 
 
 async def make_classic_user(session: AsyncSession, email: str = LOGIN_PAYLOAD["email"], is_active: bool = True) -> User:
@@ -173,3 +211,61 @@ async def make_audit_log_entry(
     session.add(entry)
     await session.flush()
     return entry
+
+
+async def make_plan(
+    session: AsyncSession,
+    *,
+    name: str = "free",
+    display_name: str = "Free",
+    stripe_price_id: str | None = None,
+    api_quota: int | None = 1000,
+    pat_limit: int | None = 2,
+    price_amount: int = 0,
+    is_self_serve: bool = False,
+    requires_sales_contact: bool = False,
+) -> Plan:
+    """Create a test Plan."""
+    plan = Plan(
+        name=name,
+        display_name=display_name,
+        stripe_price_id=stripe_price_id,
+        api_quota=api_quota,
+        pat_limit=pat_limit,
+        price_amount=price_amount,
+        is_self_serve=is_self_serve,
+        requires_sales_contact=requires_sales_contact,
+    )
+    session.add(plan)
+    await session.flush()
+    return plan
+
+
+async def make_subscription(
+    session: AsyncSession,
+    user: "User",
+    plan: Plan,
+    *,
+    status: SubscriptionStatus | None = None,
+    stripe_subscription_id: str | None = None,
+    stripe_customer_id: str | None = None,
+    current_period_start: datetime | None = None,
+    current_period_end: datetime | None = None,
+    cancel_at_period_end: bool = False,
+    canceled_at: datetime | None = None,
+) -> Subscription:
+    """Create a test Subscription."""
+    subscription = Subscription(
+        user_id=user.id,
+        plan_id=plan.id,
+        status=status,
+        stripe_subscription_id=stripe_subscription_id,
+        stripe_customer_id=stripe_customer_id,
+        current_period_start=current_period_start,
+        current_period_end=current_period_end,
+        cancel_at_period_end=cancel_at_period_end,
+        canceled_at=canceled_at,
+    )
+    session.add(subscription)
+    await session.flush()
+    return subscription

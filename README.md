@@ -146,7 +146,17 @@ task ml_server:upgrade-db
 
 # Start backend (make sure that you've created the secrets in /run/secrets before running this)
 task ml_server:run-dev
+```
 
+To test the Stripe integration locally, run the Stripe CLI listener in a separate terminal while the backend is running. Use the printed webhook signing secret as `STRIPE__WEBHOOK_SECRET`:
+
+```bash
+stripe listen \
+  --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed \
+  --forward-to localhost:8000/api/webhooks/stripe
+```
+
+```bash
 # Frontend
 cd frontend
 npm install

@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 export default function RegisterPage() {
+  const [searchParams] = useSearchParams();
+  const selectedPlan = searchParams.get("plan") === "pro" ? "pro" : "free";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -24,7 +26,12 @@ export default function RegisterPage() {
       const response = await fetch("/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, confirmPassword }),
+        body: JSON.stringify({
+          email,
+          password,
+          confirmPassword,
+          subscriptionPlan: selectedPlan,
+        }),
       });
       if (response.ok) {
         navigate("/login?registered=true");

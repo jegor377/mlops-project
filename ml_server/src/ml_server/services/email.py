@@ -97,3 +97,41 @@ async def send_pat_revocation_email(
         subtype=MessageType.html,
     )
     await _make_mailer(settings).send_message(message)
+
+
+async def send_sales_inquiry_email(
+    name: str, email: str, company: str, message: str, settings: Settings
+) -> None:
+    """
+    Send a sales inquiry notification email.
+
+    Sends an email to the sales team notifying them of an Enterprise inquiry
+    with the customer's contact information and message.
+
+    Args:
+        name: Full name of the person making the inquiry.
+        email: Email address for follow-up contact.
+        company: Company name.
+        message: Custom requirements or message from the inquirer.
+        settings: Settings object with SMTP configuration.
+    """
+    # Build email body for sales team
+    body_html = (
+        f"<p><strong>New Enterprise Inquiry</strong></p>"
+        f"<p><strong>Name:</strong> {name}</p>"
+        f"<p><strong>Email:</strong> <a href=\"mailto:{email}\">{email}</a></p>"
+        f"<p><strong>Company:</strong> {company}</p>"
+        f"<p><strong>Message:</strong></p>"
+        f"<p>{message.replace(chr(10), '<br>')}</p>"
+    )
+
+    # Send to sales team (use from_email_address as fallback if no sales email configured)
+    sales_email = getattr(settings, "sales_email", settings.smtp.from_email_address)
+
+    message_obj = MessageSchema(
+        subject=f"New Enterprise Inquiry from {company}",
+        recipients=[NameEmail(email=sales_email, name="Sales Team")],
+        body=body_html,
+        subtype=MessageType.html,
+    )
+    await _make_mailer(settings).send_message(message_obj)

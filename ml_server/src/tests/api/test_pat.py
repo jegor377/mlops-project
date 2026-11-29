@@ -23,7 +23,7 @@ VALID_BODY = {
 # ── POST /api/tokens ──────────────────────────────────────────────────────────
 
 
-async def test_create_pat_returns_201_and_raw_token(client, db_session):
+async def test_create_pat_returns_201_and_raw_token(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
@@ -45,7 +45,7 @@ async def test_create_pat_returns_201_and_raw_token(client, db_session):
     mock_send.assert_awaited_once_with(user.email, data["name"], ANY, ANY, ANY, ANY)
 
 
-async def test_create_pat_raw_token_not_stored_plaintext(client, db_session):
+async def test_create_pat_raw_token_not_stored_plaintext(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
@@ -65,7 +65,7 @@ async def test_create_pat_raw_token_not_stored_plaintext(client, db_session):
     mock_send.assert_awaited_once_with(user.email, data["name"], ANY, ANY, ANY, ANY)
 
 
-async def test_create_pat_persists_in_db(client, db_session):
+async def test_create_pat_persists_in_db(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
@@ -87,7 +87,7 @@ async def test_create_pat_persists_in_db(client, db_session):
     mock_send.assert_awaited_once_with(user.email, data["name"], ANY, ANY, ANY, ANY)
 
 
-async def test_create_pat_with_no_expiry(client, db_session):
+async def test_create_pat_with_no_expiry(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
@@ -105,7 +105,7 @@ async def test_create_pat_with_no_expiry(client, db_session):
     mock_send.assert_awaited_once_with(user.email, data["name"], ANY, ANY, ANY, ANY)
 
 
-async def test_create_pat_invalid_scope_returns_422(client, db_session):
+async def test_create_pat_invalid_scope_returns_422(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
@@ -177,7 +177,7 @@ async def test_create_pat_expired_session_returns_401(client, db_session):
     mock_send.assert_not_awaited()
 
 
-async def test_create_pat_prefix_is_correct_length(client, db_session):
+async def test_create_pat_prefix_is_correct_length(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
@@ -193,7 +193,7 @@ async def test_create_pat_prefix_is_correct_length(client, db_session):
     mock_send.assert_awaited_once_with(user.email, data["name"], ANY, ANY, ANY, ANY)
 
 
-async def test_create_pat_scopes_deduplicated(client, db_session):
+async def test_create_pat_scopes_deduplicated(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
@@ -211,12 +211,13 @@ async def test_create_pat_scopes_deduplicated(client, db_session):
     mock_send.assert_awaited_once_with(user.email, data["name"], ANY, ANY, ANY, ANY)
 
 
-async def test_create_pat_exceeding_limit_returns_400(client, db_session, app, test_settings):
+async def test_create_pat_exceeding_limit_returns_400(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)
     client.cookies.set("session", us.token)
-    # Create max allowed tokens
-    for i in range(test_settings.pat_count_limit):
+    pat_limit = next(plan.pat_limit for plan in seed_plans if plan.name == "free")
+    # Create max allowed tokens for the effective (Free) plan
+    for i in range(pat_limit):
         await make_pat(db_session, user, name=f"Token {i+1}")
 
     # Now attempt to create one more, which should fail

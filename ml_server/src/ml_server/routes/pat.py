@@ -26,6 +26,7 @@ from src.ml_server.schemas.pat import (
 from src.ml_server.services.pat import hash_token
 from src.ml_server.services.email import send_pat_creation_email, send_pat_revocation_email
 from src.ml_server.services.audit_log import log_event, EventCategory
+from src.ml_server.services.billing import BillingService
 
 
 router = APIRouter()
@@ -66,13 +67,14 @@ async def create_pat(
         )
     )
     pat_count = pat_count_result.scalar_one()
-    if pat_count >= settings.pat_count_limit:
+    
+    # Get effective plan and check per-plan PAT limit
+    effective_plan = await BillingService().get_effective_plan(session, locked_user.id)
+    pat_limit: int | None = effective_plan.pat_limit  # None = unlimited
+    if pat_limit is not None and pat_count >= pat_limit:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"PAT limit reached ({pat_count}/{settings.pat_count_limit}). "
-                "Please revoke old tokens before creating new ones."
-            ),
+            detail=f"PAT limit reached ({pat_count}/{pat_limit}) for your {effective_plan.display_name} plan.",
         )
 
     # Validate scopes

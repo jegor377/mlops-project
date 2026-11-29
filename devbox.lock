@@ -528,7 +528,7 @@
     },
     "nodejs@latest": {
       "last_modified": "2026-11-22T18:15:35Z",
-      "plugin_version": "0.0.5",
+      "plugin_version": "0.0.6",
       "resolved": "github:NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356#nodejs_27",
       "source": "devbox-search",
       "version": "27.0.0-alpha.0.1.1",
@@ -808,6 +808,44 @@
             }
           ],
           "store_path": "/nix/store/iabyic2n3ws9kkg8dmyf016az9mhdic3-redis-8.10.3"
+        }
+      }
+    },
+    "stripe-cli@latest": {
+      "last_modified": "2026-11-28T20:25:06Z",
+      "resolved": "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888#stripe-cli",
+      "source": "devbox-search",
+      "version": "1.55.3",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/cyx4g3jsdm5gd119mv811hjbs6mfprb9-stripe-cli-1.55.3",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/cyx4g3jsdm5gd119mv811hjbs6mfprb9-stripe-cli-1.55.3"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/q5glkf4gpb3vgpi4ywmvrpky20cxjbf5-stripe-cli-1.55.3",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/q5glkf4gpb3vgpi4ywmvrpky20cxjbf5-stripe-cli-1.55.3"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/9kv20cnxps6awxsmgjkqgpq0djd1gvpq-stripe-cli-1.55.3",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/9kv20cnxps6awxsmgjkqgpq0djd1gvpq-stripe-cli-1.55.3"
         }
       }
     },

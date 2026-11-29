@@ -18,6 +18,7 @@ class AuditCategory(str, enum.Enum):
     pat = "pat"
     auth = "auth"
     account = "account"
+    billing = "billing"
 
 
 class EventCategory(str, enum.Enum):
@@ -30,6 +31,14 @@ class EventCategory(str, enum.Enum):
     account_email_verified = "account.email_verified"
     account_password_changed = "account.password_changed"
     account_verification_resent = "account.verification_resent"
+    billing_subscription_activated = "billing.subscription_activated"
+    billing_checkout_initiated = "billing.checkout_initiated"
+    billing_subscription_updated = "billing.subscription_updated"
+    billing_subscription_canceled = "billing.subscription_canceled"
+    billing_plan_changed = "billing.plan_changed"
+    billing_checkout_canceled = "billing.checkout_canceled"
+    billing_subscription_reactivated = "billing.subscription_reactivated"
+    billing_sales_inquiry = "billing.sales_inquiry"
 
 
 # Mapping: event string → category
@@ -43,6 +52,14 @@ EVENT_CATEGORY: dict[str, AuditCategory] = {
     EventCategory.account_email_verified:      AuditCategory.account,
     EventCategory.account_password_changed:    AuditCategory.account,
     EventCategory.account_verification_resent: AuditCategory.account,
+    EventCategory.billing_subscription_activated: AuditCategory.billing,
+    EventCategory.billing_checkout_initiated: AuditCategory.billing,
+    EventCategory.billing_subscription_updated: AuditCategory.billing,
+    EventCategory.billing_subscription_canceled: AuditCategory.billing,
+    EventCategory.billing_plan_changed: AuditCategory.billing,
+    EventCategory.billing_checkout_canceled: AuditCategory.billing,
+    EventCategory.billing_subscription_reactivated: AuditCategory.billing,
+    EventCategory.billing_sales_inquiry: AuditCategory.billing,
 }
 
 

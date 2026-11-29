@@ -1,11 +1,14 @@
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch, ANY
+from unittest.mock import AsyncMock, MagicMock, patch, ANY
 from urllib.parse import urlencode
 
+import stripe
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.ml_server.models.checkout_session import CheckoutSession, CheckoutStatus
 from src.ml_server.models.email_verification import EmailVerification
+from src.ml_server.models.plan import PlanName
 from src.ml_server.models.user import User
 from src.ml_server.models.user_auth_method import UserAuthMethod, AuthProvider
 
@@ -64,6 +67,87 @@ async def test_register_creates_inactive_user_and_sends_email(client, db_session
     token_url += "?" + urlencode({"token": verification.token})
 
     mock_send.assert_awaited_once_with(VALID_PAYLOAD["email"], token_url, ANY)
+
+
+async def test_register_with_pro_plan_creates_pending_checkout(
+    client, db_session, seed_plans
+):
+    stripe_client = MagicMock()
+    stripe_client.create_checkout_session = AsyncMock(
+        return_value=MagicMock(
+            id="cs_signup", url="https://checkout.stripe.com/pay/cs_signup"
+        )
+    )
+    payload = {**VALID_PAYLOAD, "email": "pro@example.com", "subscriptionPlan": "pro"}
+
+    with (
+        patch(
+            "src.ml_server.routes.auth.send_verification_email",
+            new_callable=AsyncMock,
+        ),
+        patch("src.ml_server.routes.auth.StripeClient", return_value=stripe_client),
+    ):
+        response = await client.post(REGISTER_URL, json=payload)
+
+    assert response.status_code == 201
+    user = (
+        await db_session.execute(select(User).where(User.email == payload["email"]))
+    ).scalar_one()
+    checkout = (await db_session.execute(select(CheckoutSession))).scalar_one()
+    assert checkout.user_id == user.id
+    assert checkout.stripe_session_id == "cs_signup"
+    assert checkout.checkout_url == "https://checkout.stripe.com/pay/cs_signup"
+    assert checkout.status == CheckoutStatus.pending
+    pro_plan = next(plan for plan in seed_plans if plan.name == PlanName.pro)
+    assert checkout.plan_id == pro_plan.id
+
+    kwargs = stripe_client.create_checkout_session.await_args.kwargs
+    assert kwargs["customer_email"] == payload["email"]
+    assert kwargs["metadata"] == {"user_id": str(user.id)}
+    assert kwargs["price_id"] == pro_plan.stripe_price_id
+
+
+async def test_register_without_pro_plan_skips_stripe(client, db_session):
+    with (
+        patch(
+            "src.ml_server.routes.auth.send_verification_email",
+            new_callable=AsyncMock,
+        ),
+        patch("src.ml_server.routes.auth.StripeClient") as mock_stripe_client,
+    ):
+        response = await client.post(REGISTER_URL, json=VALID_PAYLOAD)
+
+    assert response.status_code == 201
+    mock_stripe_client.assert_not_called()
+    checkouts = (await db_session.execute(select(CheckoutSession))).scalars().all()
+    assert checkouts == []
+
+
+async def test_register_with_pro_plan_survives_stripe_failure(
+    client, db_session, seed_plans
+):
+    stripe_client = MagicMock()
+    stripe_client.create_checkout_session = AsyncMock(
+        side_effect=stripe.APIConnectionError("Stripe is down")
+    )
+    payload = {**VALID_PAYLOAD, "email": "pro-fail@example.com", "subscriptionPlan": "pro"}
+
+    with (
+        patch(
+            "src.ml_server.routes.auth.send_verification_email",
+            new_callable=AsyncMock,
+        ),
+        patch("src.ml_server.routes.auth.StripeClient", return_value=stripe_client),
+    ):
+        response = await client.post(REGISTER_URL, json=payload)
+
+    assert response.status_code == 201
+    user = (
+        await db_session.execute(select(User).where(User.email == payload["email"]))
+    ).scalar_one()
+    assert user is not None
+    checkouts = (await db_session.execute(select(CheckoutSession))).scalars().all()
+    assert checkouts == []
 
 
 async def test_register_duplicate_email_returns_409(client, db_session):
