@@ -6,7 +6,7 @@ async def test_ping(client):
     assert response.status_code == 200
 
 
-async def test_predict_dummy(client, db_session):
+async def test_predict_dummy(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     _, raw_token = await make_pat(db_session, user, scopes=["inference:basic"])
     response = await client.post(
@@ -18,7 +18,7 @@ async def test_predict_dummy(client, db_session):
     assert "prediction" in response.json()
 
 
-async def test_predict_missing_field(client, db_session):
+async def test_predict_missing_field(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     _, raw_token = await make_pat(db_session, user, scopes=["inference:basic"])
     response = await client.post(
@@ -50,7 +50,7 @@ async def test_predict_dummy_insufficient_scopes(client, db_session):
     assert response.json()["detail"] == "Insufficient scopes"
 
 
-async def test_predict_returns_ratelimit_headers(client, db_session, test_settings):
+async def test_predict_returns_ratelimit_headers(client, db_session, test_settings, seed_plans):
     user = await make_classic_user(db_session)
     _, raw_token = await make_pat(db_session, user, scopes=["inference:basic"])
 
@@ -67,7 +67,7 @@ async def test_predict_returns_ratelimit_headers(client, db_session, test_settin
     assert int(resp.headers["X-RateLimit-Remaining"]) == test_settings.daily_request_limit - 1
 
 
-async def test_predict_ratelimit_decrements_on_each_request(client, db_session):
+async def test_predict_ratelimit_decrements_on_each_request(client, db_session, seed_plans):
     user = await make_classic_user(db_session)
     _, raw_token = await make_pat(db_session, user, scopes=["inference:basic"])
     headers = {"Authorization": f"Bearer {raw_token}"}
@@ -81,11 +81,12 @@ async def test_predict_ratelimit_decrements_on_each_request(client, db_session):
     assert remaining == limit - 3
 
 
-async def test_predict_returns_429_when_limit_exceeded(client, db_session, app, test_settings):
+async def test_predict_returns_429_when_limit_exceeded(client, db_session, app, test_settings, seed_plans):
     user = await make_classic_user(db_session)
     _, raw_token = await make_pat(db_session, user, scopes=["inference:basic"])
 
-    await app.state.redis.set(f"rt:{user.id}", test_settings.daily_request_limit)
+    monthly_quota = next(plan.api_quota for plan in seed_plans if plan.name == "free")
+    await app.state.redis.set(f"rtm:{user.id}", monthly_quota)
 
     resp = await client.post(
         "/api/predict",
@@ -99,14 +100,15 @@ async def test_predict_returns_429_when_limit_exceeded(client, db_session, app, 
     assert "Retry-After" in resp.headers
 
 
-async def test_predict_ratelimit_is_per_user(client, db_session, app, test_settings):
+async def test_predict_ratelimit_is_per_user(client, db_session, app, test_settings, seed_plans):
     """Limit user1 nie wpływa na user2."""
     user1 = await make_classic_user(db_session, "u1@example.com")
     user2 = await make_classic_user(db_session, "u2@example.com")
     _, token1 = await make_pat(db_session, user1, scopes=["inference:basic"])
     _, token2 = await make_pat(db_session, user2, scopes=["inference:basic"])
 
-    await app.state.redis.set(f"rt:{user1.id}", test_settings.daily_request_limit)
+    monthly_quota = next(plan.api_quota for plan in seed_plans if plan.name == "free")
+    await app.state.redis.set(f"rtm:{user1.id}", monthly_quota)
 
     resp1 = await client.post(
         "/api/predict", json={"text": "x"},

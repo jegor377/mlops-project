@@ -102,7 +102,7 @@ const PLANS = [
     features: ["50,000 requests / day", "10 API keys", "90-day history", "Priority support", "Webhook notifications", "Higher rate limits"],
     cta: "Start free trial",
     highlight: true,
-    link: "/register",
+    link: "/register?plan=pro",
   },
   {
     name: "Enterprise",

@@ -176,6 +176,23 @@ async def test_list_audit_log_filter_account(client, db_session):
     assert "pat.created" not in events
 
 
+async def test_list_audit_log_filter_billing(client, db_session):
+    user = await make_classic_user(db_session)
+    us = await make_session(db_session, user)
+
+    await make_audit_log_entry(db_session, user, event="billing.subscription_activated")
+    await make_audit_log_entry(db_session, user, event="billing.checkout_initiated")
+    await make_audit_log_entry(db_session, user, event="auth.login")
+
+    client.cookies.set("session", us.token)
+    resp = await client.get(AUDIT_LOG_URL, params={"category": "billing"})
+
+    assert resp.status_code == 200
+    events = [i["event"] for i in resp.json()["items"]]
+    assert all(e.startswith("billing.") for e in events)
+    assert "auth.login" not in events
+
+
 async def test_list_audit_log_invalid_category_returns_422(client, db_session):
     user = await make_classic_user(db_session)
     us = await make_session(db_session, user)

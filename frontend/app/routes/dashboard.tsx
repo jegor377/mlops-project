@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { ReactNode, SVGProps } from "react";
+import { useSearchParams, useNavigate } from "react-router";
 import { useAuth } from "../context/auth";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -8,6 +9,7 @@ type PillVariant = "default" | "green" | "red" | "blue" | "yellow";
 type FilterType = "all" | "active" | "inactive";
 type NavId = "overview" | "tokens" | "billing" | "audit-log" | "settings";
 type ExpiryOption = "7 days" | "30 days" | "90 days" | "1 year" | "No expiration";
+type BillingStatus = "success" | "cancelled" | null;
 
 interface Token {
   id: number;
@@ -73,6 +75,34 @@ interface APIRequestStats {
   requests_this_month: number;
   avg_latency_ms: number | null;
   latency_count: number;
+}
+
+interface Plan {
+  id: number;
+  name: string;
+  display_name: string;
+  api_quota: number | null;
+  pat_limit: number | null;
+  price_amount: number | null;
+  is_self_serve: boolean;
+  requires_sales_contact: boolean;
+}
+
+interface PendingCheckout {
+  stripe_session_id: string;
+  plan_name: string;
+  created_at: string;
+}
+
+interface SubscriptionDetail {
+  plan: Plan;
+  effective_plan: Plan;
+  status: "active" | "trialing" | "past_due" | "canceled" | "unpaid" | "incomplete" | "incomplete_expired" | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  scheduled_cancellation_date: string | null;
+  pending_checkout: PendingCheckout | null;
 }
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -619,8 +649,8 @@ function TokensPage() {
 
 // ── Audit Log page ────────────────────────────────────────────────────────────
 
-type AuditCategory = "all" | "pat" | "auth" | "account";
-type AuditEventType = "pat.created" | "pat.revoked" | "auth.login" | "auth.login_failed" | "auth.logout" | "auth.oauth_login" | "account.email_verified" | "account.password_changed" | "account.verification_resent";
+type AuditCategory = "all" | "pat" | "auth" | "account" | "billing";
+type AuditEventType = "pat.created" | "pat.revoked" | "auth.login" | "auth.login_failed" | "auth.logout" | "auth.oauth_login" | "account.email_verified" | "account.password_changed" | "account.verification_resent" | "billing.subscription_activated" | "billing.checkout_initiated" | "billing.subscription_updated" | "billing.subscription_canceled" | "billing.plan_changed" | "billing.checkout_canceled" | "billing.subscription_reactivated" | "billing.sales_inquiry";
 
 interface AuditLogEntry { id: number; event: AuditEventType; ip: string | null; user_agent: string | null; metadata: Record<string, string> | null; created_at: string; }
 interface AuditLogPage { items: AuditLogEntry[]; total: number; page: number; size: number; }
@@ -636,6 +666,14 @@ const EVENT_CONFIG: Record<AuditEventType, EventConfig> = {
   "account.email_verified":      { label: "Email verified",            icon: "user",   iconColor: "#10b981", bgColor: "bg-emerald-50", category: "account" },
   "account.password_changed":    { label: "Password changed",          icon: "shield", iconColor: "#f59e0b", bgColor: "bg-amber-50",   category: "account" },
   "account.verification_resent": { label: "Verification email resent", icon: "user",   iconColor: "#6b7280", bgColor: "bg-gray-100",   category: "account" },
+  "billing.subscription_activated":   { label: "Pro subscription activated", icon: "check",   iconColor: "#10b981", bgColor: "bg-emerald-50", category: "billing" },
+  "billing.checkout_initiated":       { label: "Checkout started",           icon: "key",     iconColor: "#3b82f6", bgColor: "bg-blue-50",    category: "billing" },
+  "billing.subscription_updated":     { label: "Subscription updated",       icon: "refresh", iconColor: "#8b5cf6", bgColor: "bg-violet-50",  category: "billing" },
+  "billing.subscription_canceled":    { label: "Subscription canceled",      icon: "shield",  iconColor: "#ef4444", bgColor: "bg-red-50",     category: "billing" },
+  "billing.plan_changed":             { label: "Plan changed",               icon: "refresh", iconColor: "#f59e0b", bgColor: "bg-amber-50",   category: "billing" },
+  "billing.checkout_canceled":        { label: "Checkout canceled",          icon: "shield",  iconColor: "#6b7280", bgColor: "bg-gray-100",   category: "billing" },
+  "billing.subscription_reactivated": { label: "Subscription reactivated",   icon: "check",   iconColor: "#10b981", bgColor: "bg-emerald-50", category: "billing" },
+  "billing.sales_inquiry":            { label: "Sales inquiry submitted",    icon: "user",    iconColor: "#8b5cf6", bgColor: "bg-violet-50",  category: "billing" },
 };
 
 function AuditRow({ entry }: { entry: AuditLogEntry }) {
@@ -666,7 +704,7 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
 }
 
 const CATEGORY_FILTERS: { id: AuditCategory; label: string }[] = [
-  { id: "all", label: "All" }, { id: "pat", label: "Tokens" }, { id: "auth", label: "Auth" }, { id: "account", label: "Account" },
+  { id: "all", label: "All" }, { id: "pat", label: "Tokens" }, { id: "auth", label: "Auth" }, { id: "account", label: "Account" }, { id: "billing", label: "Billing" },
 ];
 
 function AuditLogPage() {
@@ -699,7 +737,7 @@ function AuditLogPage() {
     <div className="max-w-3xl mx-auto py-10 px-8">
       <div className="mb-8">
         <h1 className="text-2xl font-semibold tracking-tight text-gray-950 mb-1">Audit Log</h1>
-        <p className="text-sm text-gray-400 font-light leading-relaxed max-w-md">A complete record of security-relevant events on your account — token changes, sign-ins, and account updates.</p>
+        <p className="text-sm text-gray-400 font-light leading-relaxed max-w-md">A complete record of security-relevant events on your account — token changes, sign-ins, billing, and account updates.</p>
       </div>
       {!loading && !error && (<div className="flex items-center gap-2 mb-5"><Icon d={icons.clock} size={13} stroke="#9ca3af" /><span className="text-xs text-gray-400 mono">{total} events recorded</span></div>)}
       <div className="flex items-center gap-1 mb-6 bg-gray-50 rounded-xl p-1 w-fit border border-gray-100">
@@ -803,6 +841,495 @@ function OverviewPage() {
   );
 }
 
+// ── Billing page ──────────────────────────────────────────────────────────────
+
+interface BillingStatusBannerProps {
+  status: BillingStatus;
+  activated: boolean;
+}
+
+function BillingStatusBanner({ status, activated }: BillingStatusBannerProps) {
+  const [show, setShow] = useState(true);
+
+  useEffect(() => {
+    if (!status || !show) return;
+    const timer = setTimeout(() => setShow(false), 8000);
+    return () => clearTimeout(timer);
+  }, [status, show]);
+
+  if (!show || !status) return null;
+
+  const isSuccess = status === "success";
+  const confirmed = isSuccess && activated;
+  return (
+    <div className={`mb-6 rounded-2xl p-5 border flex items-start gap-3 ${
+      confirmed
+        ? "border-emerald-100 bg-emerald-50"
+        : "border-gray-200 bg-gray-50"
+    }`}>
+      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+        confirmed ? "bg-emerald-100" : "bg-gray-100"
+      }`}>
+        <Icon d={confirmed ? icons.check : icons.shield} size={16} stroke={confirmed ? "#10b981" : "#6b7280"} />
+      </div>
+      <div className="flex-1">
+        <p className={`text-sm font-medium ${confirmed ? "text-emerald-900" : "text-gray-900"}`}>
+          {isSuccess ? (confirmed ? "Welcome to Pro!" : "Finalizing your Pro subscription") : "Plan updated to Free"}
+        </p>
+        <p className={`text-xs mt-1 ${confirmed ? "text-emerald-700" : "text-gray-600"}`}>
+          {isSuccess
+            ? confirmed
+              ? "Your Pro subscription is now active. Enjoy increased API quota and additional features."
+              : "Payment received. We're confirming your subscription — refresh in a moment if this page hasn't updated."
+            : "Your subscription has been cancelled. You're now on the Free plan."}
+        </p>
+      </div>
+      <button
+        onClick={() => setShow(false)}
+        className="text-gray-400 hover:text-gray-600 transition-colors mt-0.5 cursor-pointer"
+      >
+        <Icon d={icons.close} size={16} />
+      </button>
+    </div>
+  );
+}
+
+interface PendingCheckoutBannerProps {
+  pending: PendingCheckout | null;
+  onCheckoutComplete: () => void;
+}
+
+function PendingCheckoutBanner({ pending, onCheckoutComplete }: PendingCheckoutBannerProps) {
+  const [loading, setLoading] = useState(false);
+
+  if (!pending) return null;
+
+  const handleContinueCheckout = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { checkout_url: string };
+      window.location.href = data.checkout_url;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) onCheckoutComplete();
+    } catch {}
+    finally { setLoading(false); }
+  };
+
+  return (
+    <div className="mb-6 rounded-2xl border border-amber-100 bg-amber-50 p-5">
+      <div className="flex items-start gap-3">
+        <Icon d={icons.alertCircle} size={16} stroke="#d97706" className="mt-0.5 shrink-0" />
+        <div className="flex-1">
+          <p className="text-sm font-medium text-amber-900">Incomplete checkout</p>
+          <p className="text-xs text-amber-700 mt-1">You have an active checkout session. Continue where you left off or cancel.</p>
+        </div>
+      </div>
+      <div className="flex gap-2 mt-4">
+        <button
+          onClick={handleContinueCheckout}
+          disabled={loading}
+          className="flex-1 text-xs px-3 py-2 rounded-lg bg-amber-600 text-white hover:bg-amber-700 font-medium transition-colors disabled:opacity-50 cursor-pointer"
+        >
+          Continue Checkout
+        </button>
+        <button
+          onClick={handleCancel}
+          disabled={loading}
+          className="flex-1 text-xs px-3 py-2 rounded-lg border border-amber-200 text-amber-700 hover:bg-amber-100 font-medium transition-colors disabled:opacity-50 cursor-pointer"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface CurrentPlanCardProps {
+  subscription: SubscriptionDetail | null;
+  onReactivate: () => void;
+  reactivateLoading: boolean;
+}
+
+function CurrentPlanCard({ subscription, onReactivate, reactivateLoading }: CurrentPlanCardProps) {
+  if (!subscription) return null;
+
+  const isActive = subscription.status === "active" || subscription.status === "trialing";
+  const isScheduledCancel = subscription.cancel_at_period_end;
+  const statusPill = isScheduledCancel
+    ? "Cancelling"
+    : isActive
+    ? subscription.status === "trialing"
+      ? "Trialing"
+      : "Active"
+    : subscription.status || "Free";
+
+  const statusColor =
+    isScheduledCancel ? "bg-gray-100 text-gray-700" : isActive ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-700";
+
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-6 mb-6">
+      <div className="flex items-start justify-between mb-4">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900 mb-2">Current Plan</h3>
+          <div className="flex items-center gap-2">
+            <span className="text-2xl font-semibold text-gray-950">{subscription.effective_plan.display_name}</span>
+            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium mono ${statusColor}`}>
+              {statusPill}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {isActive && subscription.current_period_start && subscription.current_period_end && (
+        <div className="mb-4 text-xs text-gray-500 mono">
+          Billing period: {new Date(subscription.current_period_start).toLocaleDateString()} —{" "}
+          {new Date(subscription.current_period_end).toLocaleDateString()}
+        </div>
+      )}
+
+      {isScheduledCancel && subscription.scheduled_cancellation_date && (
+        <div className="mb-4 p-3 rounded-lg bg-gray-50 border border-gray-100">
+          <p className="text-xs text-gray-600">
+            <span className="font-medium">Scheduled cancellation:</span> {new Date(subscription.scheduled_cancellation_date).toLocaleDateString()}
+          </p>
+          <p className="text-xs text-gray-500 mt-1">Your plan will end at the end of this billing period.</p>
+        </div>
+      )}
+
+      {isScheduledCancel && (
+        <button
+          onClick={onReactivate}
+          disabled={reactivateLoading}
+          className="text-xs px-4 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 font-medium transition-colors disabled:opacity-50 cursor-pointer"
+        >
+          {reactivateLoading ? "Reactivating…" : "Reactivate subscription"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface UsageCardProps {
+  stats: APIRequestStats | null;
+  subscription: SubscriptionDetail | null;
+}
+
+function UsageCard({ stats, subscription }: UsageCardProps) {
+  if (!stats || !subscription?.effective_plan.api_quota) return null;
+
+  const quota = subscription.effective_plan.api_quota;
+  const used = stats.requests_this_month;
+  const remaining = Math.max(0, quota - used);
+  const usedPct = quota > 0 ? Math.round((used / quota) * 100) : 0;
+
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-6 mb-6">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-sm font-semibold text-gray-900">API Requests This Month</h3>
+        <span className="text-xs mono text-gray-400">{usedPct}%</span>
+      </div>
+      <div className="mb-3">
+        <p className="text-2xl font-semibold text-gray-950 mb-1">
+          {used.toLocaleString()} <span className="text-gray-400 text-base font-normal">/ {quota.toLocaleString()}</span>
+        </p>
+        <p className="text-xs text-gray-500">{remaining.toLocaleString()} requests remaining</p>
+      </div>
+      <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+        <div className="h-full bg-gray-900 rounded-full transition-all duration-500" style={{ width: `${usedPct}%` }} />
+      </div>
+      <p className="text-xs text-gray-400 mono mt-2">Resets on the first day of next month</p>
+    </div>
+  );
+}
+
+interface UpgradeCardProps {
+  subscription: SubscriptionDetail | null;
+  onUpgradeClick: () => void;
+  upgradeLoading: boolean;
+}
+
+function UpgradeCard({ subscription, onUpgradeClick, upgradeLoading }: UpgradeCardProps) {
+  const navigate = useNavigate();
+
+  if (!subscription) return null;
+
+  const planName = subscription.effective_plan.name;
+  const isFree = planName === "free";
+  const isPro = planName === "pro";
+
+  if (!isFree && !isPro) return null;
+
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-6">
+      <h3 className="text-sm font-semibold text-gray-900 mb-4">Upgrade</h3>
+      {isFree && (
+        <div>
+          <p className="text-sm text-gray-600 mb-4">Get 10,000 requests/month and advanced features with our Pro plan.</p>
+          <button
+            onClick={onUpgradeClick}
+            disabled={upgradeLoading}
+            className="w-full text-sm px-4 py-2.5 rounded-lg bg-gray-950 text-white hover:bg-gray-800 font-medium transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {upgradeLoading ? "Preparing checkout…" : "Upgrade to Pro Plan"}
+          </button>
+        </div>
+      )}
+      {isPro && (
+        <div>
+          <p className="text-sm text-gray-600 mb-4">Need unlimited requests or dedicated support? Let's talk.</p>
+          <button
+            onClick={() => navigate("/contact-sales")}
+            className="w-full text-sm px-4 py-2.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 font-medium transition-colors cursor-pointer"
+          >
+            Upgrade to Enterprise Plan
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface CancelSubscriptionButtonProps {
+  subscription: SubscriptionDetail | null;
+  onCancel: () => void;
+  cancelLoading: boolean;
+}
+
+function CancelSubscriptionButton({ subscription, onCancel, cancelLoading }: CancelSubscriptionButtonProps) {
+  if (
+    !subscription ||
+    subscription.status !== "active" ||
+    subscription.cancel_at_period_end
+  ) {
+    return null;
+  }
+
+  return (
+    <button
+      onClick={onCancel}
+      disabled={cancelLoading}
+      className="text-xs px-4 py-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 font-medium transition-colors disabled:opacity-50 cursor-pointer"
+    >
+      {cancelLoading ? "Cancelling…" : "Cancel subscription"}
+    </button>
+  );
+}
+
+function BillingPage() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const billingStatus: BillingStatus = (searchParams.get("billing_status") as BillingStatus) || null;
+  
+  const [subscription, setSubscription] = useState<SubscriptionDetail | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [stats, setStats] = useState<APIRequestStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reactivateLoading, setReactivateLoading] = useState(false);
+  const [cancelLoading, setCancelLoading] = useState(false);
+  const [upgradeLoading, setUpgradeLoading] = useState(false);
+
+  useEffect(() => {
+    const fetchAll = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [subRes, plansRes, statsRes] = await Promise.all([
+          fetch("/api/billing/subscription", { credentials: "include" }),
+          fetch("/api/billing/plans", { credentials: "include" }),
+          fetch("/api/requests/stats", { credentials: "include" }),
+        ]);
+
+        if (!subRes.ok || !plansRes.ok || !statsRes.ok) {
+          throw new Error("Failed to fetch billing data");
+        }
+
+        const [subData, plansData, statsData] = await Promise.all([
+          subRes.json() as Promise<SubscriptionDetail>,
+          plansRes.json() as Promise<Plan[]>,
+          statsRes.json() as Promise<APIRequestStats>,
+        ]);
+
+        setSubscription(subData);
+        setPlans(plansData);
+        setStats(statsData);
+      } catch (err) {
+        setError("Failed to load billing information. Please try again.");
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAll();
+  }, []);
+
+  const handleCheckoutComplete = () => {
+    setSubscription((prev) =>
+      prev ? { ...prev, pending_checkout: null } : null
+    );
+  };
+
+  const handleUpgrade = async () => {
+    setUpgradeLoading(true);
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.detail || "Failed to initiate checkout");
+        setUpgradeLoading(false);
+        return;
+      }
+
+      const data = await res.json() as { checkout_url: string };
+      window.location.href = data.checkout_url;
+    } catch (err) {
+      setError("Failed to initiate checkout. Please try again.");
+      console.error(err);
+      setUpgradeLoading(false);
+    }
+  };
+
+  const handleReactivate = async () => {
+    setReactivateLoading(true);
+    try {
+      const res = await fetch("/api/billing/reactivate", {
+        method: "POST",
+        credentials: "include",
+      });
+
+      if (res.ok) {
+        setSubscription((prev) =>
+          prev
+            ? {
+                ...prev,
+                cancel_at_period_end: false,
+                scheduled_cancellation_date: null,
+              }
+            : null
+        );
+      } else {
+        setError("Failed to reactivate subscription. Please try again.");
+      }
+    } catch {
+      setError("Failed to reactivate subscription. Please try again.");
+    } finally {
+      setReactivateLoading(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!confirm("Are you sure? Your plan will end at the end of this billing period.")) return;
+
+    setCancelLoading(true);
+    try {
+      const res = await fetch("/api/billing/cancel", {
+        method: "POST",
+        credentials: "include",
+      });
+
+      if (res.ok) {
+        const data = await res.json() as { scheduled_cancellation_date: string };
+        setSubscription((prev) =>
+          prev
+            ? {
+                ...prev,
+                cancel_at_period_end: true,
+                scheduled_cancellation_date: data.scheduled_cancellation_date,
+              }
+            : null
+        );
+      } else {
+        setError("Failed to cancel subscription. Please try again.");
+      }
+    } catch {
+      setError("Failed to cancel subscription. Please try again.");
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
+  if (loading) {
+    return <Spinner />;
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto py-10 px-8">
+      <div className="mb-8">
+        <h1 className="text-2xl font-semibold tracking-tight text-gray-950 mb-2">Billing</h1>
+        <p className="text-sm text-gray-400 font-light leading-relaxed">
+          Manage your subscription, upgrade your plan, and track your API usage.
+        </p>
+      </div>
+
+      {error && (
+        <div className="mb-6 flex items-center gap-3 rounded-2xl border border-red-100 bg-red-50 p-4">
+          <Icon d={icons.alertCircle} size={16} stroke="#ef4444" className="shrink-0" />
+          <p className="text-xs text-red-600">{error}</p>
+        </div>
+      )}
+
+      <BillingStatusBanner
+        status={billingStatus}
+        activated={subscription?.effective_plan.name === "pro" && (subscription.status === "active" || subscription.status === "trialing")}
+      />
+      <PendingCheckoutBanner pending={subscription?.pending_checkout || null} onCheckoutComplete={handleCheckoutComplete} />
+      
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+        <div className="lg:col-span-2">
+          <CurrentPlanCard 
+            subscription={subscription} 
+            onReactivate={handleReactivate} 
+            reactivateLoading={reactivateLoading}
+          />
+          <UsageCard stats={stats} subscription={subscription} />
+        </div>
+        <div>
+          <UpgradeCard 
+            subscription={subscription} 
+            onUpgradeClick={handleUpgrade} 
+            upgradeLoading={upgradeLoading}
+          />
+          {subscription?.status === "active" && !subscription.cancel_at_period_end && (
+            <div className="mt-6 rounded-2xl border border-gray-100 bg-white p-6">
+              <p className="text-xs text-gray-500 mb-4">Want to cancel your subscription?</p>
+              <CancelSubscriptionButton 
+                subscription={subscription} 
+                onCancel={handleCancel} 
+                cancelLoading={cancelLoading}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Placeholder ───────────────────────────────────────────────────────────────
 
 interface PlaceholderPageProps { name: string | undefined; }
@@ -820,12 +1347,18 @@ function PlaceholderPage({ name }: PlaceholderPageProps) {
 // ── App ───────────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
-  const [active, setActive] = useState<NavId>("overview");
+  const [searchParams] = useSearchParams();
+  const initialActive: NavId =
+    searchParams.get("tab") === "billing" || searchParams.get("billing_status")
+      ? "billing"
+      : "overview";
+  const [active, setActive] = useState<NavId>(initialActive);
 
   const content: Partial<Record<NavId, ReactNode>> = {
     overview:  <OverviewPage />,
     tokens:    <TokensPage />,
     "audit-log": <AuditLogPage />,
+    billing:   <BillingPage />,
   };
 
   const activeNav = NAV.find((n) => n.id === active);

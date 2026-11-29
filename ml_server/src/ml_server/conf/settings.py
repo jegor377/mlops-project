@@ -8,6 +8,7 @@ from pydantic import (
     BaseModel,
     PostgresDsn,
     SecretStr,
+    field_validator,
 )
 from typing import Literal
 
@@ -39,6 +40,12 @@ class GitHubOAuthCredentials(BaseModel):
     client_secret: str
 
 
+class StripeSettings(BaseModel):
+    secret_key: SecretStr
+    webhook_secret: SecretStr
+    pro_price_id: str
+
+
 class Settings(BaseSettings):
     env: Literal[
         'development',
@@ -59,9 +66,9 @@ class Settings(BaseSettings):
     smtp: SMTPSettings
     session_expire_hours: int = 24
     password_reset_expire_hours: int = 1
-    pat_count_limit: int = 50
     google_oauth2_creds: GoogleOAuth2Credentials
     github_oauth2_creds: GitHubOAuthCredentials
+    stripe: StripeSettings
     daily_request_limit: int = 1000
 
     model_config = SettingsConfigDict(
@@ -70,6 +77,15 @@ class Settings(BaseSettings):
         env_nested_delimiter='__',
         case_sensitive=False,
     )
+
+    @field_validator('stripe')
+    @classmethod
+    def validate_stripe_config(cls, v: StripeSettings) -> StripeSettings:
+        if not v.secret_key.get_secret_value():
+            raise ValueError('Stripe secret_key is required and cannot be empty')
+        if not v.webhook_secret.get_secret_value():
+            raise ValueError('Stripe webhook_secret is required and cannot be empty')
+        return v
 
     @classmethod
     def settings_customise_sources(

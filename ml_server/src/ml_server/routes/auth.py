@@ -2,6 +2,7 @@ import bcrypt
 import secrets
 import logging
 
+import stripe
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from typing import Annotated
@@ -25,7 +26,9 @@ from src.ml_server.dependencies.settings import get_settings
 from src.ml_server.dependencies.db import get_session
 from src.ml_server.dependencies.current_user import get_current_user
 
+from src.ml_server.services.billing import BillingService
 from src.ml_server.services.email import send_verification_email, send_password_reset_email
+from src.ml_server.services.stripe_client import StripeClient
 from src.ml_server.services.session import (
     issue_session_token,
     set_session_cookie,
@@ -41,6 +44,34 @@ from src.ml_server.utils.frontend_urls import FrontendURLs
 router = APIRouter()
 logger = logging.getLogger(__name__)
 PASSWORD_ACTION_TOKEN_LEN = 32
+
+
+async def _start_pro_checkout_after_registration(
+    session: AsyncSession,
+    user: User,
+    settings: Settings,
+) -> None:
+    """Create the pending Pro checkout associated with a signup selection."""
+    if not settings.stripe or not settings.stripe.secret_key.get_secret_value():
+        logger.warning(
+            "Skipping signup checkout for user %s: Stripe is not configured", user.id
+        )
+        return
+
+    stripe_client = StripeClient(settings.stripe.secret_key.get_secret_value())
+    try:
+        await BillingService().create_checkout_session(
+            session,
+            user.id,
+            stripe_client,
+            settings,
+            customer_email=user.email,
+        )
+    except (stripe.error.StripeError, ValueError) as e:
+        logger.error(
+            "Failed to create signup checkout for user %s: %s", user.id, e,
+            exc_info=True,
+        )
 
 
 @router.post("/auth/register", status_code=201)
@@ -93,6 +124,9 @@ async def register(
         await session.rollback()
         logger.error(f"Unexpected error saving verification token: {e}")
         raise HTTPException(status_code=500, detail="Internal server error")
+
+    if request.subscription_plan == "pro":
+        await _start_pro_checkout_after_registration(session, new_user, settings)
 
     try:
         token_url = settings.hostname

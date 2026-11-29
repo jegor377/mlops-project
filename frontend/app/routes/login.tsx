@@ -38,7 +38,7 @@ export default function LoginPage() {
 
       if (response.ok) {
         await refetch();
-        navigate("/dashboard");
+        navigate(justActivated ? "/dashboard?tab=billing" : "/dashboard");
         return;
       }
 

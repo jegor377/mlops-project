@@ -9,4 +9,5 @@ export default [
         route("reset-password", "routes/reset-password.tsx"),
     ]),
     route("dashboard", "routes/dashboard.tsx"),
+    route("contact-sales", "routes/contact-sales.tsx"),
 ] satisfies RouteConfig;
