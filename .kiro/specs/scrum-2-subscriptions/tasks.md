@@ -28,7 +28,7 @@ The build order is: database models and seed migration → Stripe settings → `
     - _Requirements: 1.1, 1.2, 12.1, 12.2, 12.3, 12.5, 12.6_
 
   - [ ] 1.3 Add subscription audit event categories
-    - In `models/audit_log.py`, add a `billing` `AuditCategory` and events such as `billing_checkout_started`, `billing_checkout_cancelled`, `billing_subscription_canceled`, `billing_subscription_reactivated`, `billing_sales_inquiry`; extend `EVENT_CATEGORY` accordingly
+    - In `models/audit_log.py`, add a `billing` `AuditCategory` and events such as `billing_checkout_started`, `billing_checkout_cancelled`, `billing_subscription_activated`, `billing_subscription_canceled`, `billing_subscription_reactivated`, `billing_sales_inquiry`; extend `EVENT_CATEGORY` accordingly
     - _Requirements: 12.1 (traceability of subscription state changes)_
 
 - [ ] 2. Extend settings for Stripe and remove the global PAT limit
@@ -146,47 +146,47 @@ The build order is: database models and seed migration → Stripe settings → `
     - `tests/unit/test_billing_service.py` (effective-plan resolution incl. NULL status, `PAID_ACCESS_STATUSES` classification), `tests/unit/test_stripe_client.py` (mocked SDK; verify parameters passed to `create_checkout_session`), `tests/unit/test_webhook_parser.py` (event type/ID/data extraction, malformed payloads)
     - _Requirements: 9.1–9.6, 2.2, 13.1–13.5_
 
-  - [ ]* 11.2 Write property test: plan serialization round-trip
+  - [ ] 11.2 Write property test: plan serialization round-trip
     - **Property 1: Plan serialization round-trip**
     - **Validates: Requirements 1.2**
 
-  - [ ]* 11.3 Write property test: effective plan is Free for any non-paid-access status
+  - [ ] 11.3 Write property test: effective plan is Free for any non-paid-access status
     - **Property 2: Effective plan is Free for any non-paid-access status**
     - **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5, 9.6**
 
-  - [ ]* 11.4 Write property test: cancel_at_period_end does not downgrade effective plan
+  - [ ] 11.4 Write property test: cancel_at_period_end does not downgrade effective plan
     - **Property 3: cancel_at_period_end does not downgrade effective plan**
     - **Validates: Requirements 8.4**
 
-  - [ ]* 11.5 Write property test: monthly quota enforcement returns 429 with Retry-After
+  - [ ] 11.5 Write property test: monthly quota enforcement returns 429 with Retry-After
     - **Property 4: Monthly quota enforcement**
     - **Validates: Requirements 10.3, 10.4**
 
-  - [ ]* 11.6 Write property test: PAT limit enforcement returns 400 at limit
+  - [ ] 11.6 Write property test: PAT limit enforcement returns 400 at limit
     - **Property 5: PAT limit enforcement**
     - **Validates: Requirements 10.5, 10.6**
 
-  - [ ]* 11.7 Write property test: webhook idempotency
+  - [ ] 11.7 Write property test: webhook idempotency
     - **Property 6: Webhook idempotency**
     - **Validates: Requirements 5.9**
 
-  - [ ]* 11.8 Write property test: invalid HMAC signature always rejected
+  - [ ] 11.8 Write property test: invalid HMAC signature always rejected
     - **Property 7: Invalid HMAC signature always rejected**
     - **Validates: Requirements 5.2, 5.3**
 
-  - [ ]* 11.9 Write property test: webhook event parsing preserves all fields
+  - [ ] 11.9 Write property test: webhook event parsing preserves all fields
     - **Property 8: Webhook event parsing preserves all fields**
     - **Validates: Requirements 13.1, 13.2, 13.3**
 
-  - [ ]* 11.10 Write property test: contact sales validation rejects any empty field
+  - [ ] 11.10 Write property test: contact sales validation rejects any empty field
     - **Property 9: Contact sales validation rejects any empty field**
     - **Validates: Requirements 11.3**
 
-  - [ ]* 11.11 Write property test: checkout URL construction
+  - [ ] 11.11 Write property test: checkout URL construction
     - **Property 10: Checkout URL construction**
     - **Validates: Requirements 3.3, 3.5, 3.6**
 
-  - [ ]* 11.12 Write integration tests for billing routes and webhook endpoint
+  - [ ] 11.12 Write integration tests for billing routes and webhook endpoint
     - `tests/api/test_billing_routes.py`: real PostgreSQL, Stripe SDK mocked with `unittest.mock.AsyncMock` — plans list, subscription detail, checkout create (new + resume pending), checkout delete (204), cancel, reactivate (204), contact-sales (204/422), 503 on Stripe misconfiguration
     - `tests/api/test_webhook_endpoint.py`: post Stripe-signed payloads (valid signature, invalid signature → 401, unparseable body → 400); verify subscription/checkout/StripeEvent DB state and replaying the same event ID changes nothing
     - Each property-based test in `tests/unit/test_billing_properties.py` uses Hypothesis `@given` with `@settings(max_examples=100)` and a header comment `# Feature: scrum-2-subscriptions, Property N: <text>`; tests 11.2–11.11 live in that file
@@ -197,7 +197,6 @@ The build order is: database models and seed migration → Stripe settings → `
 
 ## Notes
 
-- Tasks marked with `*` are optional and can be skipped for faster MVP
 - Property tests 11.2–11.11 each implement exactly one correctness property from `design.md` and must annotate the property number and the requirements clause they validate
 - `Subscription.status` is nullable; there is no "none" enum value — no subscription row, or a NULL status, both resolve to the Free plan
 - The quota over-count by at most 1 at the boundary is intentional (INCR then compare); do not restructure into read-then-write
